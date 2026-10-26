@@ -1,181 +1,517 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, ArrowLeft } from 'lucide-react';
+import type { FirebaseError } from 'firebase/app';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+
 import SEO from './SEO';
 import Logo from './components/Logo';
-import { createUserSession, getUserSession, saveUserSession, sendOtp, verifyOtp } from './lib/auth';
+import { useAuth } from './lib/AuthContext';
+import { auth } from './lib/firebase';
+import {
+  loginWithEmail,
+  registerWithEmail,
+  resetPassword,
+  resendVerificationEmail,
+} from './lib/firebaseAuth';
 
-const Login = () => {
+type AuthMode = 'login' | 'register' | 'forgot';
+
+export default function Login() {
   const navigate = useNavigate();
-  const [mobile, setMobile] = useState('');
+  const location = useLocation();
+  const { user } = useAuth();
+
+  const [mode, setMode] = useState<AuthMode>('login');
   const [name, setName] = useState('');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'mobile' | 'otp'>('mobile');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const from = (location.state as {
+    from?: { pathname?: string; search?: string };
+  } | null)?.from;
+
+  const destination = from
+    ? `${from.pathname || '/dashboard'}${from.search || ''}`
+    : '/dashboard';
 
   useEffect(() => {
-    if (getUserSession()) {
-      navigate('/dashboard');
+    if (user?.emailVerified) {
+      navigate(destination, { replace: true });
     }
-  }, [navigate]);
+  }, [user, navigate, destination]);
 
-  const handleSendOtp = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  function clearMessages() {
+    setMessage('');
     setError('');
+  }
+
+  function getErrorMessage(err: unknown): string {
+    const code = (err as FirebaseError)?.code;
+
+    switch (code) {
+      case 'auth/email-already-in-use':
+        return 'An account already exists with this email. Please sign in.';
+      case 'auth/invalid-email':
+        return 'Please enter a valid email address.';
+      case 'auth/weak-password':
+        return 'Your password must contain at least 6 characters.';
+      case 'auth/invalid-credential':
+      case 'auth/user-not-found':
+      case 'auth/wrong-password':
+        return 'Incorrect email or password.';
+      case 'auth/too-many-requests':
+        return 'Too many attempts. Please try again later.';
+      case 'auth/network-request-failed':
+        return 'Network error. Check your internet connection.';
+      case 'auth/operation-not-allowed':
+        return 'Enable Email/Password sign-in in Firebase Authentication.';
+      case 'auth/unauthorized-domain':
+        return 'This domain is not authorized in Firebase Authentication.';
+      case 'auth/invalid-action-code':
+      case 'auth/expired-action-code':
+        return 'This link is invalid or expired. Request a new email.';
+      default:
+        return err instanceof Error
+          ? err.message
+          : 'Something went wrong. Please try again.';
+    }
+  }
+
+  async function handleRegister(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    clearMessages();
+
     if (!name.trim()) {
-      setError('Please enter your full name before continuing.');
-      return;
-    }
-    const cleaned = mobile.replace(/\D/g, '');
-    if (cleaned.length < 10) {
-      setError('Enter a valid 10-digit mobile number.');
+      setError('Please enter your full name.');
       return;
     }
 
-    if (!sendOtp(cleaned)) {
-      setError('Unable to send OTP. Check your phone number and try again.');
+    if (password.length < 6) {
+      setError('Your password must contain at least 6 characters.');
       return;
     }
 
-    setMobile(cleaned);
-    setStep('otp');
-    setMessage('OTP sent successfully. Use 123456 to sign in.');
-  };
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
 
-  const handleVerify = (e: React.FormEvent<HTMLFormElement>) => {
+    setLoading(true);
+
+    try {
+      await registerWithEmail(name.trim(), email.trim(), password);
+
+      setMessage(
+        'Your account has been created. Check your inbox and click the verification link before signing in.'
+      );
+
+      setMode('login');
+      setPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError('');
-    if (!verifyOtp(otp)) {
-      setError('Invalid OTP. Enter 123456 to continue.');
+    clearMessages();
+    setLoading(true);
+
+    try {
+      const signedInUser = await loginWithEmail(
+        email.trim(),
+        password
+      );
+
+      if (!signedInUser.emailVerified) {
+        await signOut(auth);
+        setError('Please verify your email before signing in.');
+        return;
+      }
+
+      navigate(destination, { replace: true });
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleForgotPassword(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    clearMessages();
+
+    if (!email.trim()) {
+      setError('Please enter your email address.');
       return;
     }
 
-    saveUserSession(createUserSession(mobile, name.trim()));
-    navigate('/dashboard');
-  };
+    setLoading(true);
+
+    try {
+      await resetPassword(email.trim());
+
+      setMessage(
+        'If an account exists for this email, a password reset email has been sent.'
+      );
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    clearMessages();
+
+    if (!email.trim() || !password) {
+      setError('Enter your email and password first.');
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const credential = await signInWithEmailAndPassword(
+        auth,
+        email.trim(),
+        password
+      );
+
+      if (credential.user.emailVerified) {
+        await signOut(auth);
+        setMessage('Your email is already verified. You can sign in.');
+        return;
+      }
+
+      await resendVerificationEmail(credential.user);
+      await signOut(auth);
+
+      setMessage(
+        'A new verification email has been sent. Check your inbox and spam folder.'
+      );
+    } catch (err) {
+      setError(getErrorMessage(err));
+
+      if (auth.currentUser) {
+        await signOut(auth).catch(() => undefined);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
 
   return (
     <div className="brand-page min-h-screen text-white">
       <SEO
         title="Learner Login - SARMAK Learning Portal"
-        description="Login with your mobile number and OTP to access schedules, training materials and your learning dashboard."
-        keywords="SARMAK login, OTP login, learning dashboard"
+        description="Register or sign in to the SARMAK Learning Portal using email verification."
+        keywords="SARMAK login, email verification, learning dashboard"
       />
+
       <div className="max-w-4xl mx-auto px-6 py-24">
         <header className="mb-6 relative">
           <div className="flex items-center justify-center gap-3">
             <Logo className="h-12 w-auto" />
+
             <div className="hidden sm:block">
-              <span className="text-xl font-bold tracking-wider">SARMAK <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-lime-300 to-emerald-500">Learning Portal</span></span>
-              <span className="block text-xs text-[#f5a044] tracking-wide">Learn what industry needs</span>
+              <span className="text-xl font-bold tracking-wider">
+                SARMAK{' '}
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-lime-300 to-emerald-500">
+                  Learning Portal
+                </span>
+              </span>
+
+              <span className="block text-xs text-[#f5a044] tracking-wide">
+                Learn what industry needs
+              </span>
             </div>
           </div>
-          <Link to="/" className="absolute right-0 top-0 btn-outline inline-flex items-center gap-2 hidden sm:inline-flex">
+
+          <Link
+            to="/"
+            className="absolute right-0 top-0 btn-outline items-center gap-2 hidden sm:inline-flex"
+          >
             HOME
             <ArrowRight className="w-4 h-4" />
           </Link>
-          <Link to="/" className="absolute right-2 top-2 inline-flex items-center justify-center p-2 rounded-md bg-white/5 text-white/80 hover:bg-white/10 sm:hidden">
+
+          <Link
+            to="/"
+            className="absolute right-2 top-2 inline-flex items-center justify-center p-2 rounded-md bg-white/5 text-white/80 hover:bg-white/10 sm:hidden"
+          >
             <ArrowLeft className="w-4 h-4" />
           </Link>
         </header>
+
         <div className="rounded-[2rem] border border-white/10 bg-white/5 p-10 shadow-2xl backdrop-blur-xl">
-          <div className="mb-4 flex items-start justify-between">
-            <div>
-              <span className="text-gold text-sm uppercase tracking-widest">Learner Login</span>
-              <h1 className="mt-2 text-3xl font-black">Sign in with your mobile number</h1>
-              <p className="mt-2 text-white/70 max-w-2xl">
-                Registered learners can log in via OTP to view training schedule, materials, progress, tools, repository links, and more.
-              </p>
-            </div>
-           {/*} <div>
-              <Link to="/" className="btn-outline inline-flex items-center gap-2">
-                HOME
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div> */}
+          <div className="mb-6">
+            <span className="text-gold text-sm uppercase tracking-widest">
+              Learner Account
+            </span>
+
+            <h1 className="mt-2 text-3xl font-black">
+              {mode === 'register'
+                ? 'Create your account'
+                : mode === 'forgot'
+                  ? 'Reset your password'
+                  : 'Sign in with your email'}
+            </h1>
+
+            <p className="mt-2 text-white/70 max-w-2xl">
+              {mode === 'register'
+                ? 'Register with your email and verify it to access the learning portal.'
+                : mode === 'forgot'
+                  ? 'Receive an email with a link to reset your password.'
+                  : 'Sign in with your registered email and password after verifying your email address.'}
+            </p>
           </div>
 
           {message && (
-            <div className="mb-6 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-4 text-emerald-100">
+            <div
+              role="status"
+              className="mb-6 rounded-2xl border border-emerald-300/20 bg-emerald-300/10 p-4 text-emerald-100"
+            >
               {message}
             </div>
           )}
 
           {error && (
-            <div className="mb-6 rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-red-100">
+            <div
+              role="alert"
+              className="mb-6 rounded-2xl border border-red-500/20 bg-red-500/10 p-4 text-red-100"
+            >
               {error}
             </div>
           )}
 
-          {step === 'mobile' ? (
-            <form onSubmit={handleSendOtp} className="space-y-6">
+          {mode === 'register' && (
+            <form onSubmit={handleRegister} className="space-y-6">
               <div>
-                <label className="block text-sm text-white/70">Full Name</label>
+                <label className="block text-sm text-white/70">
+                  Full Name
+                </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Enter your full name"
+                  autoComplete="name"
+                  required
                   className="mt-3 w-full rounded-3xl border border-white/10 bg-[#101214] px-4 py-3 text-white outline-none transition focus:border-gold"
                 />
               </div>
+
               <div>
-                <label className="block text-sm text-white/70">Mobile Number</label>
+                <label className="block text-sm text-white/70">
+                  Email Address
+                </label>
                 <input
-                  type="tel"
-                  value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
-                  placeholder="+91 98765 43210"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
                   className="mt-3 w-full rounded-3xl border border-white/10 bg-[#101214] px-4 py-3 text-white outline-none transition focus:border-gold"
                 />
               </div>
-              <button className="btn-primary w-full inline-flex items-center justify-center gap-2" type="submit">
-                Send OTP
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerify} className="space-y-6">
+
               <div>
-                <label className="block text-sm text-white/70">One-Time Password</label>
+                <label className="block text-sm text-white/70">
+                  Password
+                </label>
                 <input
-                  type="text"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  placeholder="123456"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  autoComplete="new-password"
+                  minLength={6}
+                  required
                   className="mt-3 w-full rounded-3xl border border-white/10 bg-[#101214] px-4 py-3 text-white outline-none transition focus:border-gold"
                 />
               </div>
-              <button className="btn-primary w-full inline-flex items-center justify-center gap-2" type="submit">
-                Verify & Login
-                <ArrowRight className="w-4 h-4" />
-              </button>
+
+              <div>
+                <label className="block text-sm text-white/70">
+                  Confirm Password
+                </label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your password"
+                  autoComplete="new-password"
+                  required
+                  className="mt-3 w-full rounded-3xl border border-white/10 bg-[#101214] px-4 py-3 text-white outline-none transition focus:border-gold"
+                />
+              </div>
+
               <button
-                type="button"
-                onClick={() => {
-                  setStep('mobile');
-                  setOtp('');
-                  setMessage('');
-                }}
-                className="btn-outline w-full"
+                className="btn-primary w-full inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                type="submit"
+                disabled={loading}
               >
-                Use a different number
+                {loading ? 'Creating account...' : 'Create Account'}
+                {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
           )}
 
-          <p className="mt-6 text-sm text-white/60">
-            This is a demo OTP flow. Enter <strong>123456</strong> to sign in.
+          {mode === 'login' && (
+            <form onSubmit={handleLogin} className="space-y-6">
+              <div>
+                <label className="block text-sm text-white/70">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
+                  className="mt-3 w-full rounded-3xl border border-white/10 bg-[#101214] px-4 py-3 text-white outline-none transition focus:border-gold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm text-white/70">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  required
+                  className="mt-3 w-full rounded-3xl border border-white/10 bg-[#101214] px-4 py-3 text-white outline-none transition focus:border-gold"
+                />
+              </div>
+
+              <button
+                className="btn-primary w-full inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                type="submit"
+                disabled={loading}
+              >
+                {loading ? 'Signing in...' : 'Sign In'}
+                {!loading && <ArrowRight className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={loading}
+                className="btn-outline w-full disabled:opacity-50"
+              >
+                Resend verification email
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  clearMessages();
+                  setMode('forgot');
+                }}
+                className="w-full text-sm text-gold hover:text-white"
+              >
+                Forgot password?
+              </button>
+            </form>
+          )}
+
+          {mode === 'forgot' && (
+            <form onSubmit={handleForgotPassword} className="space-y-6">
+              <div>
+                <label className="block text-sm text-white/70">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  required
+                  className="mt-3 w-full rounded-3xl border border-white/10 bg-[#101214] px-4 py-3 text-white outline-none transition focus:border-gold"
+                />
+              </div>
+
+              <button
+                className="btn-primary w-full disabled:opacity-50"
+                type="submit"
+                disabled={loading}
+              >
+                {loading ? 'Sending email...' : 'Send Password Reset Email'}
+              </button>
+            </form>
+          )}
+
+          <div className="mt-6 border-t border-white/10 pt-6 text-center text-sm text-white/60">
+            {mode === 'register' ? (
+              <>
+                Already registered?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearMessages();
+                    setMode('login');
+                  }}
+                  className="text-gold hover:text-white"
+                >
+                  Sign in
+                </button>
+              </>
+            ) : mode === 'forgot' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  clearMessages();
+                  setMode('login');
+                }}
+                className="text-gold hover:text-white"
+              >
+                Back to sign in
+              </button>
+            ) : (
+              <>
+                New learner?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearMessages();
+                    setMode('register');
+                  }}
+                  className="text-gold hover:text-white"
+                >
+                  Create an account
+                </button>
+              </>
+            )}
+          </div>
+
+          <p className="mt-4 text-sm text-white/60 text-center">
+            Email verification is required before accessing protected learning
+            pages.
           </p>
 
-          <p className="mt-4 text-sm text-white/60">
-            Not registered yet? <Link to="/" className="text-gold hover:text-white">Register for free training</Link>.
+          <p className="mt-4 text-sm text-white/60 text-center">
+            <Link to="/" className="text-gold hover:text-white">
+              Return to Home
+            </Link>
           </p>
         </div>
       </div>
     </div>
   );
-};
-
-export default Login;
+}
