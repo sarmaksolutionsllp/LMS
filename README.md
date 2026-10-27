@@ -37,6 +37,22 @@ npm run preview  # Preview production build
 
 ## Configuration
 
+Firebase is required for login, registration, and protected learner pages. Create
+a `.env.local` file in the project root and add the Firebase web app values:
+
+```dotenv
+VITE_FIREBASE_API_KEY=
+VITE_FIREBASE_AUTH_DOMAIN=
+VITE_FIREBASE_PROJECT_ID=
+VITE_FIREBASE_STORAGE_BUCKET=
+VITE_FIREBASE_MESSAGING_SENDER_ID=
+VITE_FIREBASE_APP_ID=
+```
+
+Get these values from your Firebase project settings, then restart the dev
+server. The public landing page works without Firebase configuration; sign-in
+features report a configuration message until the values are supplied.
+
 Update the Google Form URL in `src/App.tsx`:
 - Replace `https://forms.gle/your-google-form-link` with your actual Google Form
 

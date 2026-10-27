@@ -9,13 +9,14 @@ import {
   type User,
 } from "firebase/auth";
 
-import { auth } from "./firebase";
+import { getConfiguredAuth } from "./firebase";
 
 export async function registerWithEmail(
   name: string,
   email: string,
   password: string
 ): Promise<User> {
+  const auth = getConfiguredAuth();
   const credential = await createUserWithEmailAndPassword(
     auth,
     email.trim(),
@@ -42,6 +43,7 @@ export async function loginWithEmail(
   email: string,
   password: string
 ): Promise<User> {
+  const auth = getConfiguredAuth();
   const credential = await signInWithEmailAndPassword(
     auth,
     email.trim(),
@@ -61,10 +63,12 @@ export async function loginWithEmail(
 }
 
 export async function resetPassword(email: string): Promise<void> {
+  const auth = getConfiguredAuth();
   await sendPasswordResetEmail(auth, email.trim());
 }
 
 export async function logoutUser(): Promise<void> {
+  const auth = getConfiguredAuth();
   await signOut(auth);
 }
 

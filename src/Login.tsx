@@ -13,7 +13,7 @@ import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import SEO from './SEO';
 import Logo from './components/Logo';
 import { useAuth } from './lib/AuthContext';
-import { auth } from './lib/firebase';
+import { auth, getConfiguredAuth } from './lib/firebase';
 import {
   loginWithEmail,
   registerWithEmail,
@@ -134,7 +134,7 @@ export default function Login() {
       );
 
       if (!signedInUser.emailVerified) {
-        await signOut(auth);
+        await signOut(getConfiguredAuth());
         setError('Please verify your email before signing in.');
         return;
       }
@@ -183,19 +183,19 @@ export default function Login() {
 
     try {
       const credential = await signInWithEmailAndPassword(
-        auth,
+        getConfiguredAuth(),
         email.trim(),
         password
       );
 
       if (credential.user.emailVerified) {
-        await signOut(auth);
+        await signOut(getConfiguredAuth());
         setMessage('Your email is already verified. You can sign in.');
         return;
       }
 
       await resendVerificationEmail(credential.user);
-      await signOut(auth);
+      await signOut(getConfiguredAuth());
 
       setMessage(
         'A new verification email has been sent. Check your inbox and spam folder.'
@@ -203,7 +203,7 @@ export default function Login() {
     } catch (err) {
       setError(getErrorMessage(err));
 
-      if (auth.currentUser) {
+      if (auth?.currentUser) {
         await signOut(auth).catch(() => undefined);
       }
     } finally {
