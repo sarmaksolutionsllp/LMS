@@ -1,5 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+
+import { useState, type FormEvent } from 'react';
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { ArrowRight, ArrowLeft } from 'lucide-react';
 import type { FirebaseError } from 'firebase/app';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
@@ -20,7 +26,7 @@ type AuthMode = 'login' | 'register' | 'forgot';
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [name, setName] = useState('');
@@ -31,19 +37,15 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const from = (location.state as {
-    from?: { pathname?: string; search?: string };
-  } | null)?.from;
+  const from = (
+    location.state as {
+      from?: { pathname?: string; search?: string };
+    } | null
+  )?.from;
 
   const destination = from
     ? `${from.pathname || '/dashboard'}${from.search || ''}`
     : '/dashboard';
-
-  useEffect(() => {
-    if (user?.emailVerified) {
-      navigate(destination, { replace: true });
-    }
-  }, [user, navigate, destination]);
 
   function clearMessages() {
     setMessage('');
@@ -209,6 +211,20 @@ export default function Login() {
     }
   }
 
+  // Wait until Firebase has finished checking the existing session.
+  if (authLoading) {
+    return (
+      <div className="brand-page flex min-h-screen items-center justify-center text-white">
+        <p className="text-white/70">Checking your sign-in status...</p>
+      </div>
+    );
+  }
+
+  // Redirect already verified users without an effect or hidden button.
+  if (user?.emailVerified) {
+    return <Navigate to={destination} replace />;
+  }
+
   return (
     <div className="brand-page min-h-screen text-white">
       <SEO
@@ -217,20 +233,20 @@ export default function Login() {
         keywords="SARMAK login, email verification, learning dashboard"
       />
 
-      <div className="max-w-4xl mx-auto px-6 py-24">
-        <header className="mb-6 relative">
+      <div className="mx-auto max-w-4xl px-6 py-24">
+        <header className="relative mb-6">
           <div className="flex items-center justify-center gap-3">
             <Logo className="h-12 w-auto" />
 
             <div className="hidden sm:block">
               <span className="text-xl font-bold tracking-wider">
                 SARMAK{' '}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-lime-300 to-emerald-500">
+                <span className="bg-gradient-to-r from-emerald-400 via-lime-300 to-emerald-500 bg-clip-text text-transparent">
                   Learning Portal
                 </span>
               </span>
 
-              <span className="block text-xs text-[#f5a044] tracking-wide">
+              <span className="block text-xs tracking-wide text-[#f5a044]">
                 Learn what industry needs
               </span>
             </div>
@@ -238,17 +254,18 @@ export default function Login() {
 
           <Link
             to="/"
-            className="absolute right-0 top-0 btn-outline items-center gap-2 hidden sm:inline-flex"
+            className="btn-outline absolute right-0 top-0 hidden items-center gap-2 sm:inline-flex"
           >
             HOME
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="h-4 w-4" />
           </Link>
 
           <Link
             to="/"
-            className="absolute right-2 top-2 inline-flex items-center justify-center p-2 rounded-md bg-white/5 text-white/80 hover:bg-white/10 sm:hidden"
+            aria-label="Return home"
+            className="absolute right-2 top-2 inline-flex items-center justify-center rounded-md bg-white/5 p-2 text-white/80 hover:bg-white/10 sm:hidden"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="h-4 w-4" />
           </Link>
         </header>
 
@@ -266,7 +283,7 @@ export default function Login() {
                   : 'Sign in with your email'}
             </h1>
 
-            <p className="mt-2 text-white/70 max-w-2xl">
+            <p className="mt-2 max-w-2xl text-white/70">
               {mode === 'register'
                 ? 'Register with your email and verify it to access the learning portal.'
                 : mode === 'forgot'
@@ -296,10 +313,11 @@ export default function Login() {
           {mode === 'register' && (
             <form onSubmit={handleRegister} className="space-y-6">
               <div>
-                <label className="block text-sm text-white/70">
+                <label htmlFor="register-name" className="block text-sm text-white/70">
                   Full Name
                 </label>
                 <input
+                  id="register-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -311,10 +329,11 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="block text-sm text-white/70">
+                <label htmlFor="register-email" className="block text-sm text-white/70">
                   Email Address
                 </label>
                 <input
+                  id="register-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -326,10 +345,11 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="block text-sm text-white/70">
+                <label htmlFor="register-password" className="block text-sm text-white/70">
                   Password
                 </label>
                 <input
+                  id="register-password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -342,10 +362,11 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="block text-sm text-white/70">
+                <label htmlFor="confirm-password" className="block text-sm text-white/70">
                   Confirm Password
                 </label>
                 <input
+                  id="confirm-password"
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -357,12 +378,12 @@ export default function Login() {
               </div>
 
               <button
-                className="btn-primary w-full inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                className="btn-primary inline-flex w-full items-center justify-center gap-2 disabled:opacity-50"
                 type="submit"
                 disabled={loading}
               >
                 {loading ? 'Creating account...' : 'Create Account'}
-                {!loading && <ArrowRight className="w-4 h-4" />}
+                {!loading && <ArrowRight className="h-4 w-4" />}
               </button>
             </form>
           )}
@@ -370,10 +391,11 @@ export default function Login() {
           {mode === 'login' && (
             <form onSubmit={handleLogin} className="space-y-6">
               <div>
-                <label className="block text-sm text-white/70">
+                <label htmlFor="login-email" className="block text-sm text-white/70">
                   Email Address
                 </label>
                 <input
+                  id="login-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -385,10 +407,11 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="block text-sm text-white/70">
+                <label htmlFor="login-password" className="block text-sm text-white/70">
                   Password
                 </label>
                 <input
+                  id="login-password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -400,12 +423,12 @@ export default function Login() {
               </div>
 
               <button
-                className="btn-primary w-full inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                className="btn-primary inline-flex w-full items-center justify-center gap-2 disabled:opacity-50"
                 type="submit"
                 disabled={loading}
               >
                 {loading ? 'Signing in...' : 'Sign In'}
-                {!loading && <ArrowRight className="w-4 h-4" />}
+                {!loading && <ArrowRight className="h-4 w-4" />}
               </button>
 
               <button
@@ -433,10 +456,11 @@ export default function Login() {
           {mode === 'forgot' && (
             <form onSubmit={handleForgotPassword} className="space-y-6">
               <div>
-                <label className="block text-sm text-white/70">
+                <label htmlFor="forgot-email" className="block text-sm text-white/70">
                   Email Address
                 </label>
                 <input
+                  id="forgot-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -500,12 +524,12 @@ export default function Login() {
             )}
           </div>
 
-          <p className="mt-4 text-sm text-white/60 text-center">
+          <p className="mt-4 text-center text-sm text-white/60">
             Email verification is required before accessing protected learning
             pages.
           </p>
 
-          <p className="mt-4 text-sm text-white/60 text-center">
+          <p className="mt-4 text-center text-sm text-white/60">
             <Link to="/" className="text-gold hover:text-white">
               Return to Home
             </Link>
